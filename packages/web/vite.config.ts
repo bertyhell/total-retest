@@ -10,6 +10,12 @@ export default defineConfig({
     // different one that would hide CORS problems until deploy.
     proxy: {
       '/api': { target: process.env.VITE_API_URL ?? 'http://localhost:3000', changeOrigin: true },
+      // Recorder snippet routes are served at the API root (see snippet.controller.ts),
+      // mirroring the nginx config used in production.
+      '^/(network-)?recorder\\.js(\\.map)?$': {
+        target: process.env.VITE_API_URL ?? 'http://localhost:3000',
+        changeOrigin: true,
+      },
     },
   },
   build: { outDir: 'dist', sourcemap: true },
