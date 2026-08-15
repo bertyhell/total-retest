@@ -1,0 +1,15 @@
+{
+  // Editor and `tsc --noEmit` config: covers scripts/ and tests as well as
+  // src. The real builds use tsconfig.esm.json / tsconfig.cjs.json, which
+  // restrict rootDir to src.
+  "extends": "./tsconfig.esm.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "rootDir": ".",
+    "composite": false,
+    "declaration": false,
+    "declarationMap": false
+  },
+  "include": ["src/**/*.ts", "scripts/**/*.ts"],
+  "exclude": []
+}

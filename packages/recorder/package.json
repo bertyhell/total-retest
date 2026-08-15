@@ -1,0 +1,30 @@
+{
+  "name": "@total-retest/recorder",
+  "version": "0.1.0",
+  "private": true,
+  "description": "The browser bundle: records DOM, network and replayable semantic steps.",
+  "type": "module",
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "vite build",
+    "dev": "vite build --watch",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@medv/finder": "^4.0.2",
+    "@rrweb/record": "^2.1.1",
+    "@rrweb/rrweb-plugin-console-record": "^2.1.1",
+    "@rrweb/rrweb-plugin-network-record": "^2.1.1",
+    "@rrweb/types": "^2.1.1"
+  },
+  "devDependencies": {
+    "@total-retest/shared": "*",
+    "jsdom": "^30.0.1",
+    "typescript": "^5.7.2",
+    "vite": "^6.0.7",
+    "vitest": "^3.2.7"
+  }
+}

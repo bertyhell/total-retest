@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Total Retest</title>
+    <!--
+      Dogfooding: when VITE_TR_RECORDER_URL is set, the dashboard loads the
+      recorder and records itself. Synchronous and first, exactly as the
+      installation docs tell customers to do it — the network plugin has to
+      patch fetch before any application code holds a reference to it.
+    -->
+    <script>
+      (function () {
+        var url = '%VITE_TR_RECORDER_URL%';
+        var key = '%VITE_TR_PROJECT_KEY%';
+        if (!url || url.indexOf('%') === 0 || !key || key.indexOf('%') === 0) return;
+        var script = document.createElement('script');
+        script.src = url;
+        script.setAttribute('data-project-key', key);
+        script.async = false;
+        document.head.appendChild(script);
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

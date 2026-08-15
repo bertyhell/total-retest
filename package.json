@@ -1,0 +1,41 @@
+{
+  "name": "total-retest",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Self-hosted record-and-replay visual regression testing. Records real user sessions via a JS snippet, replays them with Playwright, and diffs screenshots.",
+  "license": "MIT",
+  "workspaces": [
+    "packages/shared",
+    "packages/db",
+    "packages/recorder",
+    "packages/api",
+    "packages/web",
+    "packages/runner"
+  ],
+  "engines": {
+    "node": ">=20.11"
+  },
+  "scripts": {
+    "build": "npm run build --workspaces --if-present",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "test": "npm run test --workspaces --if-present",
+    "lint": "npm run lint --workspaces --if-present",
+    "db:migrate": "npm run migrate -w @total-retest/db",
+    "db:codegen": "npm run codegen -w @total-retest/db",
+    "dev:api": "npm run dev -w @total-retest/api",
+    "dev:web": "npm run dev -w @total-retest/web",
+    "dev:runner": "npm run dev -w @total-retest/runner",
+    "seed": "tsx scripts/seed.ts",
+    "dogfood": "tsx scripts/dogfood/generate-sessions.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.2",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.2",
+    "vitest": "^3.2.7",
+    "vite": "^6.4.3",
+    "playwright": "^1.62.1",
+    "@total-retest/db": "*",
+    "@total-retest/shared": "*"
+  }
+}

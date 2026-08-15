@@ -1,0 +1,37 @@
+# Bring your own Postgres.
+#
+#   docker compose -f docker-compose.yml -f docker-compose.byo-db.yml up
+#
+# Point DATABASE_URL at your database and set DB_SCHEMA (default
+# "total-retest"). Nothing else changes: the schema is created by the first
+# migration, every connection sets `search_path` to it, and no query in the
+# codebase names a schema — so Total Retest reads and writes inside that one
+# schema and touches nothing else in your database.
+#
+# Uninstalling is a single statement:
+#   DROP SCHEMA "total-retest" CASCADE;
+#
+# The tracking table for migrations lives inside the schema too, so that takes
+# the record of what was applied with it.
+#
+# Your database user needs CREATE on the database (to create the schema once)
+# and full rights inside that schema. It does not need superuser: Total Retest
+# installs no extensions.
+
+services:
+  # `!reset null` removes the service entirely rather than overriding it, so
+  # nothing tries to start a second Postgres or wait on its health check.
+  postgres: !reset null
+
+  migrate:
+    depends_on: !override []
+
+  api:
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  runner:
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
