@@ -97,6 +97,7 @@ export class Transport {
       };
 
       if (!config.originAllowed) {
+        console.warn(`[total-retest]: website "${location.origin}" not whitelisted, disabling recording`);
         this.options.onFatal(`${location.origin} is not whitelisted for this project`);
         return null;
       }
