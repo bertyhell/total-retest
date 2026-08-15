@@ -61,6 +61,7 @@ export class WebsitesService {
       }),
     );
     if (!row) throw new Error('Website insert returned no row');
+    await this.ensureOriginWhitelisted(row.id, input.baseUrl);
     return this.toView(row);
   }
 
@@ -84,6 +85,7 @@ export class WebsitesService {
       ),
     );
     if (!row) throw new NotFoundException(`No website with id ${id}`);
+    await this.ensureOriginWhitelisted(row.id, input.baseUrl);
     this.allowlist.invalidate();
     return this.toView(row);
   }
@@ -185,6 +187,27 @@ export class WebsitesService {
       ? await this.allowlist.isAllowed(website.projectKey, normalized)
       : false;
     return { origin: rawOrigin, normalized, allowed };
+  }
+
+  /**
+   * Whitelist a website's own base URL, ignoring the case where it's already there.
+   *
+   * Without this, a freshly created website can't record anything until someone
+   * remembers the separate "add origin" step for the exact URL they just typed in.
+   */
+  private async ensureOriginWhitelisted(websiteId: string, rawBaseUrl: string): Promise<void> {
+    const origin = normalizeOrigin(rawBaseUrl);
+    if (!origin) return;
+
+    const wildcard = origin.includes('://*.');
+    try {
+      await maybeOne(this.pool, (client) =>
+        originInsert(client, { websiteId, origin, wildcard, enabled: true }),
+      );
+      this.allowlist.invalidate();
+    } catch (error) {
+      if (!isUniqueViolation(error)) throw error;
+    }
   }
 
   private toView(row: {
