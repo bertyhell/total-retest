@@ -401,6 +401,7 @@ function WhitelistTab({ website }: { website: WebsiteView }) {
   const [testResult, setTestResult] = useState<{ normalized: string | null; allowed: boolean } | null>(
     null,
   );
+  const [snippetCopied, setSnippetCopied] = useState(false);
 
   const { data, isLoading } = useQuery({
     queryKey: ['origins', website.id],
@@ -552,9 +553,24 @@ function WhitelistTab({ website }: { website: WebsiteView }) {
           Load it synchronously and as early as possible — it must patch <code>fetch</code> before
           your app does anything with it.
         </p>
-        <pre className="mt-3 overflow-x-auto rounded bg-slate-900 p-3 text-xs text-slate-100">
-          {`<script src="${window.location.origin}/recorder.js"\n        data-project-key="${website.projectKey}"></script>`}
-        </pre>
+        <div className="relative mt-3">
+          <pre className="overflow-x-auto rounded bg-slate-900 p-3 pr-20 text-xs text-slate-100">
+            {`<script src="${window.location.origin}/recorder.js"\n        data-project-key="${website.projectKey}"></script>`}
+          </pre>
+          <button
+            type="button"
+            className="btn-secondary absolute right-2 top-2 text-xs"
+            onClick={() => {
+              const snippet = `<script src="${window.location.origin}/recorder.js"\n        data-project-key="${website.projectKey}"></script>`;
+              void navigator.clipboard.writeText(snippet).then(() => {
+                setSnippetCopied(true);
+                setTimeout(() => setSnippetCopied(false), 2000);
+              });
+            }}
+          >
+            {snippetCopied ? 'Copied!' : 'Copy'}
+          </button>
+        </div>
       </div>
     </div>
   );
