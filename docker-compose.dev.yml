@@ -1,0 +1,27 @@
+# Hot-reloading dashboard, for local development against the rest of the
+# bundled stack.
+#
+#   docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build
+#
+# Swaps `web` from the static nginx build for Vite's own dev server, with the
+# source bind-mounted in — edits under packages/web or packages/shared show up
+# immediately, no rebuild. node_modules stays a named volume so the container's
+# own (Linux) install is used rather than whatever is on the host.
+
+services:
+  web:
+    build:
+      target: dev
+    ports: !override
+      - '${WEB_PORT:-4040}:4040'
+    environment:
+      VITE_API_URL: http://api:3000
+    volumes:
+      - ./packages/web:/app/packages/web
+      - ./packages/shared:/app/packages/shared
+      - web_node_modules:/app/packages/web/node_modules
+      - shared_node_modules:/app/packages/shared/node_modules
+
+volumes:
+  web_node_modules:
+  shared_node_modules:

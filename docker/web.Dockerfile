@@ -17,6 +17,17 @@ COPY packages/web/package.json packages/web/
 COPY packages/runner/package.json packages/runner/
 RUN npm ci --ignore-scripts
 
+# ── dev ──────────────────────────────────────────────────────────────────
+# Vite's own dev server, for hot reload under docker-compose.dev.yml.
+# docker-compose.dev.yml bind-mounts the real source over this; the COPY below
+# just seeds node_modules so the image also runs standalone.
+FROM build AS dev
+COPY tsconfig.base.json ./
+COPY packages/shared packages/shared
+COPY packages/web packages/web
+EXPOSE 4040
+CMD ["npm", "run", "dev", "-w", "@total-retest/web", "--", "--host", "0.0.0.0"]
+
 COPY tsconfig.base.json ./
 COPY packages/shared packages/shared
 COPY packages/web packages/web

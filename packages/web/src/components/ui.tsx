@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import type { ResultStatus, RunStatus, FlowStatus } from '@total-retest/shared';
 
 /** Status colours in one place, so a badge and a summary line cannot disagree. */
@@ -92,6 +92,84 @@ export function DiffRatio({ value }: { value: number | null }) {
     <span className={percent >= 0.1 ? 'font-medium text-fail' : 'text-slate-600'}>
       {percent < 0.01 ? '<0.01' : percent.toFixed(2)}% of pixels
     </span>
+  );
+}
+
+/**
+ * A destructive-action confirmation that requires typing the exact name back,
+ * rather than just clicking a "yes" button — the failure mode this guards
+ * against is a reflexive click on the wrong row, not indecision.
+ */
+export function ConfirmDeleteModal({
+  title,
+  body,
+  confirmName,
+  confirmLabel = 'Delete',
+  pending,
+  error,
+  onConfirm,
+  onCancel,
+}: {
+  title: string;
+  body?: ReactNode;
+  confirmName: string;
+  confirmLabel?: string;
+  pending?: boolean;
+  error?: unknown;
+  onConfirm: () => void;
+  onCancel: () => void;
+}) {
+  const [typed, setTyped] = useState('');
+  const matches = typed === confirmName;
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
+      onClick={onCancel}
+    >
+      <div
+        className="w-full max-w-md rounded-lg bg-white p-5 shadow-xl"
+        onClick={(event) => event.stopPropagation()}
+      >
+        <h2 className="text-base font-semibold text-slate-900">{title}</h2>
+        {body && <div className="mt-2 text-sm text-slate-600">{body}</div>}
+
+        {error !== undefined && (
+          <div className="mt-3">
+            <ErrorBanner error={error} />
+          </div>
+        )}
+
+        <div className="mt-4">
+          <label htmlFor="confirm-name" className="label">
+            Type <span className="font-mono font-semibold text-slate-900">{confirmName}</span> to
+            confirm
+          </label>
+          <input
+            id="confirm-name"
+            className="input"
+            value={typed}
+            onChange={(event) => setTyped(event.target.value)}
+            autoFocus
+            autoComplete="off"
+          />
+        </div>
+
+        <div className="mt-5 flex justify-end gap-2">
+          <button type="button" className="btn-secondary" onClick={onCancel}>
+            Cancel
+          </button>
+          <button
+            type="button"
+            className="btn-deprecate"
+            disabled={!matches || pending}
+            onClick={onConfirm}
+          >
+            {pending ? 'Deleting…' : confirmLabel}
+          </button>
+        </div>
+      </div>
+    </div>
   );
 }
 

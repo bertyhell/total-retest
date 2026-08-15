@@ -1,11 +1,19 @@
 import { useState, type FormEvent } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { AllowedOrigin, Flow, NotificationChannel } from '@total-retest/shared';
 import { api, type RunSummary, type SessionSummary, type WebsiteView } from '../api';
-import { Badge, EmptyState, ErrorBanner, PageHeader, Spinner, relativeTime } from '../components/ui';
+import {
+  Badge,
+  ConfirmDeleteModal,
+  EmptyState,
+  ErrorBanner,
+  PageHeader,
+  Spinner,
+  relativeTime,
+} from '../components/ui';
 
-type Tab = 'flows' | 'runs' | 'sessions' | 'whitelist' | 'notifications';
+type Tab = 'flows' | 'runs' | 'sessions' | 'whitelist' | 'notifications' | 'settings';
 
 const TABS: { id: Tab; label: string }[] = [
   { id: 'flows', label: 'Flows' },
@@ -13,6 +21,7 @@ const TABS: { id: Tab; label: string }[] = [
   { id: 'sessions', label: 'Sessions' },
   { id: 'whitelist', label: 'Whitelist' },
   { id: 'notifications', label: 'Notifications' },
+  { id: 'settings', label: 'Settings' },
 ];
 
 export function WebsiteDetailPage() {
@@ -87,6 +96,7 @@ export function WebsiteDetailPage() {
       {tab === 'sessions' && <SessionsTab websiteId={websiteId!} />}
       {tab === 'whitelist' && <WhitelistTab website={website} />}
       {tab === 'notifications' && <NotificationsTab websiteId={websiteId!} />}
+      {tab === 'settings' && <SettingsTab website={website} />}
     </div>
   );
 }
@@ -697,6 +707,56 @@ function NotificationsTab({ websiteId }: { websiteId: string }) {
       {sendTest.error && <ErrorBanner error={sendTest.error} />}
       {sendTest.isSuccess && (
         <p className="text-sm text-pass">Test notification sent — check the destination.</p>
+      )}
+    </div>
+  );
+}
+
+function SettingsTab({ website }: { website: WebsiteView }) {
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+
+  const remove = useMutation({
+    mutationFn: () => api.delete(`/api/websites/${website.id}`),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['websites'] });
+      navigate('/websites');
+    },
+  });
+
+  return (
+    <div className="space-y-6">
+      <section className="card border-red-200 p-5">
+        <h2 className="text-sm font-semibold text-red-800">Danger zone</h2>
+        <p className="mt-1 text-sm text-slate-600">
+          Deleting this website permanently removes it along with its flows, runs, sessions and
+          whitelist. This cannot be undone.
+        </p>
+        <button
+          type="button"
+          className="btn-deprecate mt-4"
+          onClick={() => setShowDeleteConfirm(true)}
+        >
+          Delete website
+        </button>
+      </section>
+
+      {showDeleteConfirm && (
+        <ConfirmDeleteModal
+          title={`Delete "${website.name}"?`}
+          body={
+            <p>
+              This permanently deletes the website along with its flows, runs, sessions and
+              whitelist. This cannot be undone.
+            </p>
+          }
+          confirmName={website.name}
+          pending={remove.isPending}
+          error={remove.error ?? undefined}
+          onConfirm={() => remove.mutate()}
+          onCancel={() => setShowDeleteConfirm(false)}
+        />
       )}
     </div>
   );
