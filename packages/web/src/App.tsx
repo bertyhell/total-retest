@@ -61,6 +61,7 @@ export function App() {
         <Routes>
           <Route path="/" element={<WebsitesPage />} />
           <Route path="/websites/:websiteId" element={<WebsiteDetailPage />} />
+          <Route path="/websites/:websiteId/:tab" element={<WebsiteDetailPage />} />
           <Route path="/sessions/:sessionId" element={<SessionDetailPage />} />
           <Route path="/runs/:runId" element={<RunDetailPage />} />
           <Route path="/results/:resultId" element={<ResultDetailPage />} />

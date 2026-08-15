@@ -15,6 +15,8 @@ import {
 
 type Tab = 'flows' | 'runs' | 'sessions' | 'whitelist' | 'notifications' | 'settings';
 
+const DEFAULT_TAB: Tab = 'flows';
+
 const TABS: { id: Tab; label: string }[] = [
   { id: 'flows', label: 'Flows' },
   { id: 'runs', label: 'Runs' },
@@ -24,9 +26,14 @@ const TABS: { id: Tab; label: string }[] = [
   { id: 'settings', label: 'Settings' },
 ];
 
+function isTab(value: string | undefined): value is Tab {
+  return TABS.some((entry) => entry.id === value);
+}
+
 export function WebsiteDetailPage() {
-  const { websiteId } = useParams<{ websiteId: string }>();
-  const [tab, setTab] = useState<Tab>('flows');
+  const { websiteId, tab: tabParam } = useParams<{ websiteId: string; tab?: string }>();
+  const tab = isTab(tabParam) ? tabParam : DEFAULT_TAB;
+  const navigate = useNavigate();
   const queryClient = useQueryClient();
 
   const { data: website, error } = useQuery({
@@ -37,7 +44,7 @@ export function WebsiteDetailPage() {
   const startRun = useMutation({
     mutationFn: () => api.post<RunSummary>('/api/runs', { websiteId }),
     onSuccess: () => {
-      setTab('runs');
+      navigate(`/websites/${websiteId}/runs`);
       void queryClient.invalidateQueries({ queryKey: ['runs', websiteId] });
     },
   });
@@ -76,10 +83,9 @@ export function WebsiteDetailPage() {
 
       <nav className="mb-6 flex gap-1 border-b border-slate-200">
         {TABS.map((entry) => (
-          <button
+          <Link
             key={entry.id}
-            type="button"
-            onClick={() => setTab(entry.id)}
+            to={`/websites/${websiteId}/${entry.id}`}
             className={`-mb-px border-b-2 px-4 py-2 text-sm font-medium transition-colors ${
               tab === entry.id
                 ? 'border-slate-900 text-slate-900'
@@ -87,7 +93,7 @@ export function WebsiteDetailPage() {
             }`}
           >
             {entry.label}
-          </button>
+          </Link>
         ))}
       </nav>
 
