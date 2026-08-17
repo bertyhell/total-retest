@@ -208,6 +208,34 @@ function StepDetail({ step }: { step: SessionDetail['steps'][number] }) {
   );
 }
 
+/** rrweb's EventType.Custom. */
+const CUSTOM_EVENT_TYPE = 5;
+
+/** Must match FONT_FACE_EVENT_TAG in packages/recorder/src/fonts.ts. */
+const FONT_FACE_EVENT_TAG = 'total-retest:font-face';
+
+/**
+ * The `@font-face` rules the recorder captured as data: URIs.
+ *
+ * The rules inlined into the recording point back at the site's own origin, and
+ * fonts — unlike images — are a CORS request, so the browser refuses to load
+ * them into a replay running here. These self-contained copies are handed to
+ * the replayer as extra stylesheet rules; the broken originals stay in the
+ * document but fail to load, and font matching falls through to these.
+ */
+function fontFaceRules(events: unknown[]): string[] {
+  const rules: string[] = [];
+  for (const event of events) {
+    const { type, data } = (event ?? {}) as {
+      type?: number;
+      data?: { tag?: string; payload?: { css?: unknown } };
+    };
+    if (type !== CUSTOM_EVENT_TYPE || data?.tag !== FONT_FACE_EVENT_TAG) continue;
+    if (typeof data.payload?.css === 'string') rules.push(data.payload.css);
+  }
+  return rules;
+}
+
 /**
  * rrweb playback.
  *
@@ -270,6 +298,9 @@ function RrwebPlayer({
             height: Math.round(width * aspect),
             autoPlay: false,
             showController: true,
+            // Re-applied by the replayer on every snapshot rebuild, so seeking
+            // does not lose the fonts again.
+            insertStyleRules: fontFaceRules(payload.events),
           },
         }) as unknown as { $destroy: () => void };
         setStatus('ready');
@@ -297,7 +328,11 @@ function RrwebPlayer({
       {status === 'error' && (
         <p className="p-4 text-sm text-fail">Could not load the playback stream.</p>
       )}
-      <div ref={container} />
+      {/*
+        The player's root floats, so without a block formatting context here the
+        card collapses to its own padding and the replay hangs out below it.
+      */}
+      <div ref={container} className="flow-root" />
     </div>
   );
 }

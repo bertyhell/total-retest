@@ -2,6 +2,13 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { describeTarget, isMasked, isStableId, nthChildPath } from './target.js';
 import { buildTransformRequestFn, toNetworkRecord } from './network.js';
+import {
+  fontExtension,
+  parseFontSrc,
+  preferredFontSrc,
+  replaceFontSrc,
+  resolveFontUrl,
+} from './fonts.js';
 import type { NetworkRequest } from '@rrweb/types';
 
 const NO_MASKS = { maskSelectors: [] };
@@ -213,5 +220,62 @@ describe('network capture', () => {
 
   it('ignores a request with no URL', () => {
     expect(toNetworkRecord(request({ name: '' }), 0, Date.now())).toBeNull();
+  });
+});
+
+describe('font capture', () => {
+  it('reads every file a face offers', () => {
+    const entries = parseFontSrc(
+      'url("/f/icons.woff2") format("woff2"), url("/f/icons.woff") format("woff"), local("Icons")',
+    );
+    expect(entries).toEqual([
+      { url: '/f/icons.woff2', format: 'woff2' },
+      { url: '/f/icons.woff', format: 'woff' },
+    ]);
+  });
+
+  it('takes the smallest format first, so one download covers the face', () => {
+    const order = preferredFontSrc([
+      { url: '/f/a.eot' },
+      { url: '/f/a.woff' },
+      { url: '/f/a.woff2' },
+    ]).map((entry) => entry.url);
+    expect(order).toEqual(['/f/a.woff2', '/f/a.woff', '/f/a.eot']);
+  });
+
+  it('names the file type from the URL, the format keyword, or neither', () => {
+    expect(fontExtension({ url: 'https://x/a.woff2?v=3#i' })).toBe('woff2');
+    // Cache-busted or extensionless URLs are common; the format() keyword is
+    // the only other thing that says how to serve the bytes back.
+    expect(fontExtension({ url: 'https://x/font?id=7', format: 'truetype' })).toBe('ttf');
+    expect(fontExtension({ url: 'https://x/font?id=7' })).toBe('');
+  });
+
+  it('replaces the whole src descriptor, leaving the rest of the face alone', () => {
+    const rewritten = replaceFontSrc(
+      '@font-face { font-family: icons; src: url("https://x/a.woff") format("woff"); font-weight: 400; }',
+      'url(data:font/woff;base64,AAA) format("woff")',
+    );
+    expect(rewritten).toBe(
+      '@font-face { font-family: icons; src: url(data:font/woff;base64,AAA) format("woff"); font-weight: 400; }',
+    );
+  });
+});
+
+describe('resolveFontUrl', () => {
+  it('resolves against the stylesheet, not the page', () => {
+    // The browser hands `src` back exactly as authored, so a relative url is
+    // what we normally get — and CSS resolves it against the sheet's own URL.
+    expect(resolveFontUrl('../f/icons.woff', 'https://cdn.example.com/css/site.css')).toBe(
+      'https://cdn.example.com/f/icons.woff',
+    );
+    expect(resolveFontUrl('/fonts/icons.woff', 'http://localhost:3200/css/site.css')).toBe(
+      'http://localhost:3200/fonts/icons.woff',
+    );
+  });
+
+  it('refuses anything it could not fetch', () => {
+    expect(resolveFontUrl('about:blank', 'https://x/a.css')).toBeNull();
+    expect(resolveFontUrl('', '')).toBeNull();
   });
 });

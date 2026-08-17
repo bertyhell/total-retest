@@ -3,6 +3,7 @@ import { getRecordConsolePlugin } from '@rrweb/rrweb-plugin-console-record';
 import { getRecordNetworkPlugin, PLUGIN_NAME as NETWORK_PLUGIN } from '@rrweb/rrweb-plugin-network-record';
 import type { eventWithTime, NetworkData } from '@rrweb/types';
 import { uuid, type RecorderConfig } from './config.js';
+import { captureFontFaces, FONT_FACE_EVENT_TAG } from './fonts.js';
 import { StepCollector, type SessionStep } from './steps.js';
 import { Transport, INGEST_PATH_PREFIX } from './transport.js';
 import { buildTransformRequestFn, toNetworkRecord } from './network.js';
@@ -162,6 +163,29 @@ export class Recorder implements TotalRetestApi {
         getRecordConsolePlugin({ level: ['error', 'warn'], lengthThreshold: 1000 }),
       ],
     });
+
+    // Fire-and-forget: downloading font files must never hold up recording, and
+    // a replay that misses them is degraded, not broken.
+    void this.captureFonts();
+  }
+
+  /**
+   * Ship the site's web fonts along with the recording.
+   *
+   * Replay cannot fetch them from the recorded origin itself — see fonts.ts for
+   * why — so they ride in the DOM stream as data: URIs. Sent as one event per
+   * face to keep any single chunk small.
+   */
+  private async captureFonts(): Promise<void> {
+    try {
+      const faces = await captureFontFaces();
+      for (const css of faces) {
+        if (!this.running) return;
+        record.addCustomEvent(FONT_FACE_EVENT_TAG, { css });
+      }
+    } catch {
+      // Typography is cosmetic. A recording without it is still worth keeping.
+    }
   }
 
   /**
