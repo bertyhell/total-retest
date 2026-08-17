@@ -2,6 +2,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { describeTarget, isMasked, isStableId, nthChildPath } from './target.js';
 import { buildTransformRequestFn, toNetworkRecord } from './network.js';
+import { SizedQueue } from './transport.js';
 import {
   fontExtension,
   parseFontSrc,
@@ -277,5 +278,70 @@ describe('resolveFontUrl', () => {
   it('refuses anything it could not fetch', () => {
     expect(resolveFontUrl('about:blank', 'https://x/a.css')).toBeNull();
     expect(resolveFontUrl('', '')).toBeNull();
+  });
+});
+
+describe('SizedQueue', () => {
+  /** ~1KB per item once serialised, so budgets are easy to reason about. */
+  function fill(queue: SizedQueue, count: number): void {
+    for (let i = 0; i < count; i++) queue.push({ payload: 'x'.repeat(1000) });
+  }
+
+  it('splits a batch that would exceed the request budget', () => {
+    // The bug this guards: 2000 events is under every count cap and still far
+    // past what the server's body parser accepts.
+    const queue = new SizedQueue();
+    fill(queue, 10);
+
+    const first = queue.take(2 * 1024, 2000);
+    expect(first.items.length).toBe(2);
+    expect(first.bytes).toBeLessThanOrEqual(2 * 1024);
+    expect(queue.length).toBe(8);
+    expect(queue.byteLength).toBeGreaterThan(0);
+
+    const rest = queue.take(1024 * 1024, 2000);
+    expect(rest.items.length).toBe(8);
+    expect(queue.length).toBe(0);
+    expect(queue.byteLength).toBe(0);
+  });
+
+  it('still honours the item cap', () => {
+    const queue = new SizedQueue();
+    fill(queue, 10);
+    expect(queue.take(1024 * 1024, 3).items.length).toBe(3);
+  });
+
+  it('sends an over-budget item alone rather than stalling behind it', () => {
+    const queue = new SizedQueue();
+    queue.push({ payload: 'x'.repeat(5000) });
+    fill(queue, 2);
+
+    const batch = queue.take(1024, 2000);
+    expect(batch.items.length).toBe(1);
+    expect(queue.length).toBe(2);
+
+    // Without the escape hatch the same item is taken forever.
+    expect(queue.take(1024, 2000, false).items.length).toBe(1);
+  });
+
+  it('drops what no request could ever carry', () => {
+    const queue = new SizedQueue();
+    queue.push({ payload: 'x'.repeat(7 * 1024 * 1024) });
+    queue.push({ circular: (() => { const o: Record<string, unknown> = {}; o.self = o; return o; })() });
+    expect(queue.length).toBe(0);
+  });
+
+  it('restores an unsent batch at the front, in order', () => {
+    const queue = new SizedQueue();
+    queue.push({ n: 1 });
+    queue.push({ n: 2 });
+    queue.push({ n: 3 });
+
+    const batch = queue.take(1024 * 1024, 2);
+    queue.restore(batch);
+
+    expect(queue.length).toBe(3);
+    expect(queue.take(1024 * 1024, 3).items).toEqual([{ n: 1 }, { n: 2 }, { n: 3 }]);
+    expect(queue.byteLength).toBe(0);
   });
 });

@@ -22,6 +22,18 @@ export const MAX_NETWORK_PER_BATCH = 200;
 export const MAX_RRWEB_EVENTS_PER_CHUNK = 2000;
 
 /**
+ * Ceiling on a single ingest request body, applied by the API's body parser.
+ *
+ * The counts above cannot bound a request on their own: one network body is
+ * allowed 256KB, and one rrweb full snapshot with its fonts inlined as data:
+ * URIs runs to megabytes, so a chunk of 2000 events is routinely far larger
+ * than any count suggests. The recorder measures what it queues and keeps each
+ * request comfortably under this; the limit is the backstop for a caller that
+ * does not.
+ */
+export const MAX_INGEST_BODY_BYTES = 8 * 1024 * 1024;
+
+/**
  * Handshake the recorder performs before capturing anything.
  *
  * This is the recorder-side half of the whitelist: if the caller's origin is

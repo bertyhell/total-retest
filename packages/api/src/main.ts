@@ -4,17 +4,17 @@ import { NestFactory } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { json } from 'express';
 import { verifyConnection, loadDbConfig, type Pool } from '@total-retest/db';
-import { IS_TEST_HEADER, PROJECT_KEY_HEADER } from '@total-retest/shared';
+import { IS_TEST_HEADER, MAX_INGEST_BODY_BYTES, PROJECT_KEY_HEADER } from '@total-retest/shared';
 import { AppModule } from './app.module';
 import { AppConfig } from './config/app-config';
 import { PG_POOL } from './db/db.module';
 import { OriginAllowlistService } from './websites/origin-allowlist.service';
 
 /**
- * rrweb DOM chunks are the largest thing we accept. A 4MB ceiling comfortably
- * fits a chunk of 2000 events while still bounding what one request can cost.
+ * rrweb DOM chunks are the largest thing we accept. The recorder keeps each
+ * request well under this by measuring what it queues; this is the backstop.
  */
-const MAX_BODY_SIZE = '4mb';
+const MAX_BODY_SIZE = MAX_INGEST_BODY_BYTES;
 
 async function bootstrap(): Promise<void> {
   const logger = new Logger('bootstrap');

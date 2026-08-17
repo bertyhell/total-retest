@@ -13,6 +13,24 @@ const MAX_STEPS_PER_BATCH = 500;
 const MAX_NETWORK_PER_BATCH = 200;
 const MAX_RRWEB_EVENTS_PER_CHUNK = 2_000;
 
+/**
+ * Byte budgets, mirroring MAX_INGEST_BODY_BYTES on the API.
+ *
+ * Item counts cannot bound a request on their own: a single network body may
+ * be 256KB, and a single rrweb full snapshot carrying inlined fonts runs to
+ * megabytes, so a chunk well under 2000 events can still be far past what the
+ * server accepts. Every queued item is measured and a flush takes only what
+ * fits, splitting across requests when it must.
+ *
+ * REQUEST_BYTES leaves room under the server's 8MB limit for JSON overhead and
+ * for multi-byte characters, which are measured here as one byte each.
+ */
+const REQUEST_BYTES = 6 * 1024 * 1024;
+/** Flush early once a queue passes this, rather than waiting for the timer. */
+const FLUSH_BYTES = 1024 * 1024;
+/** Browsers reject a `sendBeacon` payload over roughly 64KB. */
+const BEACON_BYTES = 60 * 1024;
+
 /** Requests the recorder makes itself, which must never be recorded. */
 export const INGEST_PATH_PREFIX = '/api/ingest';
 
@@ -24,9 +42,9 @@ export interface TransportOptions {
 
 export class Transport {
   private sessionId: string | null = null;
-  private stepQueue: unknown[] = [];
-  private networkQueue: unknown[] = [];
-  private rrwebQueue: unknown[] = [];
+  private stepQueue = new SizedQueue();
+  private networkQueue = new SizedQueue();
+  private rrwebQueue = new SizedQueue();
   private rrwebChunkIndex = 0;
   private timer: ReturnType<typeof setInterval> | null = null;
   private inFlight = false;
@@ -49,17 +67,29 @@ export class Transport {
 
   pushStep(step: unknown): void {
     this.stepQueue.push(step);
-    if (this.stepQueue.length >= MAX_STEPS_PER_BATCH) void this.flush();
+    if (this.stepQueue.length >= MAX_STEPS_PER_BATCH || this.stepQueue.byteLength >= FLUSH_BYTES) {
+      void this.flush();
+    }
   }
 
   pushNetwork(record: unknown): void {
     this.networkQueue.push(record);
-    if (this.networkQueue.length >= MAX_NETWORK_PER_BATCH) void this.flush();
+    if (
+      this.networkQueue.length >= MAX_NETWORK_PER_BATCH ||
+      this.networkQueue.byteLength >= FLUSH_BYTES
+    ) {
+      void this.flush();
+    }
   }
 
   pushRrwebEvent(event: unknown): void {
     this.rrwebQueue.push(event);
-    if (this.rrwebQueue.length >= MAX_RRWEB_EVENTS_PER_CHUNK) void this.flushRrweb();
+    if (
+      this.rrwebQueue.length >= MAX_RRWEB_EVENTS_PER_CHUNK ||
+      this.rrwebQueue.byteLength >= FLUSH_BYTES
+    ) {
+      void this.flushRrweb();
+    }
   }
 
   /**
@@ -123,27 +153,39 @@ export class Transport {
    * them; rrweb goes separately so a heavy DOM stream cannot delay replay data.
    * Overlapping flushes are skipped rather than queued — the next tick will
    * pick up whatever accumulated.
+   *
+   * A backlog too big for one body is sent as several requests rather than
+   * held back, so a burst of large network bodies drains at the same tick.
    */
   async flush(): Promise<void> {
     if (!this.sessionId || this.inFlight) return;
-    if (this.stepQueue.length === 0 && this.networkQueue.length === 0) {
-      await this.flushRrweb();
-      return;
-    }
-
-    const steps = this.stepQueue;
-    const network = this.networkQueue;
-    this.stepQueue = [];
-    this.networkQueue = [];
 
     this.inFlight = true;
     try {
-      const sent = await this.post('/events', { sessionId: this.sessionId, steps, network });
-      if (!sent) {
-        // Put them back so a transient failure does not lose the session. The
-        // server deduplicates on (session_id, seq), so re-sending is safe.
-        this.stepQueue = steps.concat(this.stepQueue);
-        this.networkQueue = network.concat(this.networkQueue);
+      while (this.stepQueue.length > 0 || this.networkQueue.length > 0) {
+        const steps = this.stepQueue.take(REQUEST_BYTES, MAX_STEPS_PER_BATCH);
+        // Network gets whatever budget the steps left. Steps come first because
+        // replay depends on them; network records only stub the calls they make.
+        const network = this.networkQueue.take(
+          REQUEST_BYTES - steps.bytes,
+          MAX_NETWORK_PER_BATCH,
+          // A record larger than the remaining budget still has to go out on
+          // its own eventually, or it would sit at the head of the queue.
+          steps.items.length === 0,
+        );
+
+        const sent = await this.post('/events', {
+          sessionId: this.sessionId,
+          steps: steps.items,
+          network: network.items,
+        });
+        if (!sent) {
+          // Put them back so a transient failure does not lose the session. The
+          // server deduplicates on (session_id, seq), so re-sending is safe.
+          this.stepQueue.restore(steps);
+          this.networkQueue.restore(network);
+          break;
+        }
       }
     } finally {
       this.inFlight = false;
@@ -153,18 +195,23 @@ export class Transport {
   }
 
   private async flushRrweb(): Promise<void> {
-    if (!this.sessionId || this.rrwebQueue.length === 0) return;
+    while (this.sessionId && this.rrwebQueue.length > 0) {
+      const events = this.rrwebQueue.take(REQUEST_BYTES, MAX_RRWEB_EVENTS_PER_CHUNK);
+      const chunkIndex = this.rrwebChunkIndex++;
 
-    const events = this.rrwebQueue;
-    this.rrwebQueue = [];
-    const chunkIndex = this.rrwebChunkIndex++;
-
-    const sent = await this.post('/rrweb', { sessionId: this.sessionId, chunkIndex, events });
-    if (!sent) {
-      // Playback data is worth strictly less than replay data: if the DOM
-      // stream cannot be delivered we drop the chunk rather than let it grow
-      // without bound in a long-lived tab. The session stays fully replayable.
-      this.rrwebChunkIndex = chunkIndex;
+      const sent = await this.post('/rrweb', {
+        sessionId: this.sessionId,
+        chunkIndex,
+        events: events.items,
+      });
+      if (!sent) {
+        // Playback data is worth strictly less than replay data: if the DOM
+        // stream cannot be delivered we drop what is queued rather than let it
+        // grow without bound in a long-lived tab. The session stays replayable.
+        this.rrwebChunkIndex = chunkIndex;
+        this.rrwebQueue.clear();
+        return;
+      }
     }
   }
 
@@ -175,6 +222,10 @@ export class Transport {
    * a fetch is routinely cancelled mid-navigation. It cannot set custom
    * headers, so the project key travels as a query parameter here. That is
    * fine: the key is public, and the origin check is what authorises the write.
+   *
+   * A beacon over roughly 64KB is refused outright, so each one carries as much
+   * of the tail as fits and the rest is lost — which is what happens anyway
+   * once the page is gone.
    */
   flushOnUnload(reason: string): void {
     if (!this.sessionId || typeof navigator.sendBeacon !== 'function') return;
@@ -182,24 +233,31 @@ export class Transport {
     const query = `?key=${encodeURIComponent(this.options.projectKey)}`;
 
     if (this.stepQueue.length > 0 || this.networkQueue.length > 0) {
+      const steps = this.stepQueue.take(BEACON_BYTES, MAX_STEPS_PER_BATCH, false);
+      const network = this.networkQueue.take(
+        BEACON_BYTES - steps.bytes,
+        MAX_NETWORK_PER_BATCH,
+        false,
+      );
       navigator.sendBeacon(
         `${this.options.ingestUrl}${INGEST_PATH_PREFIX}/events${query}`,
-        blob({ sessionId: this.sessionId, steps: this.stepQueue, network: this.networkQueue }),
+        blob({ sessionId: this.sessionId, steps: steps.items, network: network.items }),
       );
-      this.stepQueue = [];
-      this.networkQueue = [];
+      this.stepQueue.clear();
+      this.networkQueue.clear();
     }
 
     if (this.rrwebQueue.length > 0) {
+      const events = this.rrwebQueue.take(BEACON_BYTES, MAX_RRWEB_EVENTS_PER_CHUNK, false);
       navigator.sendBeacon(
         `${this.options.ingestUrl}${INGEST_PATH_PREFIX}/rrweb${query}`,
         blob({
           sessionId: this.sessionId,
           chunkIndex: this.rrwebChunkIndex++,
-          events: this.rrwebQueue,
+          events: events.items,
         }),
       );
-      this.rrwebQueue = [];
+      this.rrwebQueue.clear();
     }
 
     navigator.sendBeacon(
@@ -238,4 +296,93 @@ export class Transport {
 
 function blob(payload: unknown): Blob {
   return new Blob([JSON.stringify(payload)], { type: 'application/json' });
+}
+
+/** A batch taken off a queue, kept with its sizes so it can be put back. */
+export interface Batch {
+  items: unknown[];
+  sizes: number[];
+  bytes: number;
+}
+
+/**
+ * A send queue that knows how big it is.
+ *
+ * Each item is measured once, when it is queued, so taking a batch that fits a
+ * request is a running total rather than a second pass over the data.
+ */
+export class SizedQueue {
+  private items: unknown[] = [];
+  private sizes: number[] = [];
+  private total = 0;
+
+  get length(): number {
+    return this.items.length;
+  }
+
+  get byteLength(): number {
+    return this.total;
+  }
+
+  push(item: unknown): void {
+    const size = measure(item);
+    // An item no request could carry would sit at the head of the queue and
+    // block everything behind it, so it never gets queued in the first place.
+    if (size === null || size > REQUEST_BYTES) return;
+
+    this.items.push(item);
+    this.sizes.push(size);
+    this.total += size;
+  }
+
+  /**
+   * Take the longest prefix that fits.
+   *
+   * With `allowOverflow`, a single item larger than the budget is taken on its
+   * own rather than stalling — the caller has already bounded it to something
+   * one request can carry.
+   */
+  take(budget: number, maxItems: number, allowOverflow = true): Batch {
+    let count = 0;
+    let bytes = 0;
+    while (count < this.items.length && count < maxItems) {
+      const next = bytes + this.sizes[count]!;
+      if (next > budget && !(count === 0 && allowOverflow)) break;
+      bytes = next;
+      count++;
+    }
+
+    const batch = { items: this.items.splice(0, count), sizes: this.sizes.splice(0, count), bytes };
+    this.total -= bytes;
+    return batch;
+  }
+
+  /** Put an unsent batch back at the front, keeping the queue in order. */
+  restore(batch: Batch): void {
+    this.items = batch.items.concat(this.items);
+    this.sizes = batch.sizes.concat(this.sizes);
+    this.total += batch.bytes;
+  }
+
+  clear(): void {
+    this.items = [];
+    this.sizes = [];
+    this.total = 0;
+  }
+}
+
+/**
+ * Serialised size of an item, or null if it cannot be sent at all.
+ *
+ * Counts UTF-16 units rather than bytes, so multi-byte text is undercounted;
+ * the gap between REQUEST_BYTES and the server's limit covers that.
+ */
+function measure(item: unknown): number | null {
+  try {
+    return JSON.stringify(item)?.length ?? null;
+  } catch {
+    // A value rrweb handed us that will not serialise — a circular reference,
+    // a BigInt — would fail the whole request, not just itself.
+    return null;
+  }
 }
