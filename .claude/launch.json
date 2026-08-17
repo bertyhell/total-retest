@@ -4,8 +4,8 @@
     {
       "name": "web",
       "runtimeExecutable": "npm",
-      "runtimeArgs": ["run", "dev", "-w", "@total-retest/web"],
-      "port": 5173
+      "runtimeArgs": ["run", "dev", "-w", "@total-retest/web", "--", "--port", "4041"],
+      "port": 4041
     }
   ]
 }

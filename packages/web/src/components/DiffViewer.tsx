@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
 import { screenshotUrl, type ResultStepView } from '../api';
+import { useUrlState } from '../lib/urlState';
 import { DiffRatio } from './ui';
 
 type Mode = 'side-by-side' | 'slider' | 'onion' | 'diff';
@@ -19,9 +20,13 @@ const MODES: { id: Mode; label: string; hint: string }[] = [
  * for judging whether two layouts line up, and the difference map for finding
  * a change you would otherwise miss entirely. Switching is cheap, so all four
  * are offered rather than one being picked for the user.
+ *
+ * The chosen view is a `?view=` parameter shared by every step on the result,
+ * so "look at this in onion skin" is a link rather than an instruction — and a
+ * reader comparing one change across its steps sees them all the same way.
  */
 export function DiffViewer({ step }: { step: ResultStepView }) {
-  const [mode, setMode] = useState<Mode>(step.diffScreenshotId ? 'slider' : 'side-by-side');
+  const [modeParam, setMode] = useUrlState('view');
   const [position, setPosition] = useState(50);
   const [opacity, setOpacity] = useState(50);
 
@@ -54,6 +59,12 @@ export function DiffViewer({ step }: { step: ResultStepView }) {
   }
 
   const available = MODES.filter((entry) => entry.id !== 'diff' || step.diffScreenshotId);
+  // A shared parameter can name a view this particular step cannot offer — a
+  // difference map only exists where the comparison produced one — so fall back
+  // per step rather than rendering an empty panel.
+  const mode: Mode =
+    available.find((entry) => entry.id === modeParam)?.id ??
+    (step.diffScreenshotId ? 'slider' : 'side-by-side');
 
   return (
     <div className="space-y-3">

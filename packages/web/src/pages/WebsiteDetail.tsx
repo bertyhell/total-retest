@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, Navigate, useNavigate, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { AllowedOrigin, Flow, NotificationChannel } from '@total-retest/shared';
 import { api, type RunSummary, type SessionSummary, type WebsiteView } from '../api';
@@ -32,7 +32,6 @@ function isTab(value: string | undefined): value is Tab {
 
 export function WebsiteDetailPage() {
   const { websiteId, tab: tabParam } = useParams<{ websiteId: string; tab?: string }>();
-  const tab = isTab(tabParam) ? tabParam : DEFAULT_TAB;
   const navigate = useNavigate();
   const queryClient = useQueryClient();
 
@@ -48,6 +47,14 @@ export function WebsiteDetailPage() {
       void queryClient.invalidateQueries({ queryKey: ['runs', websiteId] });
     },
   });
+
+  // The tab lives in the path, so name it there even when the visitor arrived
+  // at the bare website URL. Correcting this before waiting on the fetch means
+  // a mistyped tab never renders as the default under the wrong address.
+  if (!isTab(tabParam)) {
+    return <Navigate to={`/websites/${websiteId}/${DEFAULT_TAB}`} replace />;
+  }
+  const tab: Tab = tabParam;
 
   if (error) return <ErrorBanner error={error} />;
   if (!website) return <Spinner />;

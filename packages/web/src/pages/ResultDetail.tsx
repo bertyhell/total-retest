@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, type BaselineHistoryEntry, type ResultDetail } from '../api';
+import { useUrlState } from '../lib/urlState';
 import { Badge, DiffRatio, ErrorBanner, PageHeader, Spinner } from '../components/ui';
 import { DiffViewer } from '../components/DiffViewer';
 
@@ -21,7 +22,10 @@ export function ResultDetailPage() {
   const { resultId } = useParams<{ resultId: string }>();
   const queryClient = useQueryClient();
   const [note, setNote] = useState('');
-  const [showHistory, setShowHistory] = useState(false);
+  // In the URL because "here is who approved this and when" is a thing people
+  // send each other; the query below stays lazy either way.
+  const [historyParam, setHistoryParam] = useUrlState('history');
+  const showHistory = historyParam === 'open';
 
   const { data, isLoading, error } = useQuery({
     queryKey: ['result', resultId],
@@ -83,7 +87,11 @@ export function ResultDetailPage() {
           </span>
         }
         actions={
-          <button type="button" className="btn-secondary" onClick={() => setShowHistory((v) => !v)}>
+          <button
+            type="button"
+            className="btn-secondary"
+            onClick={() => setHistoryParam(showHistory ? null : 'open')}
+          >
             {showHistory ? 'Hide' : 'Show'} baseline history
           </button>
         }

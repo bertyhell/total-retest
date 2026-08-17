@@ -1,8 +1,21 @@
 import { useEffect, useRef, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, Navigate, useNavigate, useParams } from 'react-router-dom';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { api, type Flow, type SessionDetail } from '../api';
 import { Badge, ErrorBanner, PageHeader, Spinner } from '../components/ui';
+
+type Tab = 'timeline' | 'player';
+
+const DEFAULT_TAB: Tab = 'timeline';
+
+const TABS: { id: Tab; label: string }[] = [
+  { id: 'timeline', label: 'Timeline' },
+  { id: 'player', label: 'Watch playback' },
+];
+
+function isTab(value: string | undefined): value is Tab {
+  return TABS.some((entry) => entry.id === value);
+}
 
 /**
  * A recorded session: what happened, and what it would replay as.
@@ -15,9 +28,8 @@ import { Badge, ErrorBanner, PageHeader, Spinner } from '../components/ui';
  * video.
  */
 export function SessionDetailPage() {
-  const { sessionId } = useParams<{ sessionId: string }>();
+  const { sessionId, tab: tabParam } = useParams<{ sessionId: string; tab?: string }>();
   const navigate = useNavigate();
-  const [tab, setTab] = useState<'timeline' | 'player'>('timeline');
   const [flowName, setFlowName] = useState('');
 
   const { data, isLoading, error } = useQuery({
@@ -31,8 +43,13 @@ export function SessionDetailPage() {
         sessionId,
         name: flowName || undefined,
       }),
-    onSuccess: () => navigate(`/websites/${data!.websiteId}`),
+    onSuccess: () => navigate(`/websites/${data!.websiteId}/flows`),
   });
+
+  if (!isTab(tabParam)) {
+    return <Navigate to={`/sessions/${sessionId}/${DEFAULT_TAB}`} replace />;
+  }
+  const tab: Tab = tabParam;
 
   if (isLoading) return <Spinner />;
   if (error) return <ErrorBanner error={error} />;
@@ -92,20 +109,19 @@ export function SessionDetailPage() {
         </div>
       )}
 
-      <div className="mb-4 inline-flex rounded-md border border-slate-300 bg-white p-0.5">
-        {(['timeline', 'player'] as const).map((id) => (
-          <button
-            key={id}
-            type="button"
-            onClick={() => setTab(id)}
-            className={`rounded px-3 py-1 text-xs font-medium capitalize transition-colors ${
-              tab === id ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'
+      <nav className="mb-4 inline-flex rounded-md border border-slate-300 bg-white p-0.5">
+        {TABS.map((entry) => (
+          <Link
+            key={entry.id}
+            to={`/sessions/${sessionId}/${entry.id}`}
+            className={`rounded px-3 py-1 text-xs font-medium transition-colors ${
+              tab === entry.id ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'
             }`}
           >
-            {id === 'player' ? 'Watch playback' : 'Timeline'}
-          </button>
+            {entry.label}
+          </Link>
         ))}
-      </div>
+      </nav>
 
       {tab === 'timeline' ? (
         <div className="card overflow-hidden">
@@ -156,7 +172,11 @@ export function SessionDetailPage() {
           </table>
         </div>
       ) : (
-        <RrwebPlayer sessionId={sessionId!} />
+        <RrwebPlayer
+          sessionId={sessionId!}
+          viewportWidth={data.environment?.viewportWidth}
+          viewportHeight={data.environment?.viewportHeight}
+        />
       )}
     </div>
   );
@@ -195,17 +215,32 @@ function StepDetail({ step }: { step: SessionDetail['steps'][number] }) {
  * opened: the DOM stream is one to two orders of magnitude larger than
  * everything else about a session, and most visits never want it.
  */
-function RrwebPlayer({ sessionId }: { sessionId: string }) {
+function RrwebPlayer({
+  sessionId,
+  viewportWidth,
+  viewportHeight,
+}: {
+  sessionId: string;
+  viewportWidth: number | undefined;
+  viewportHeight: number | undefined;
+}) {
   const container = useRef<HTMLDivElement>(null);
   const [status, setStatus] = useState<'loading' | 'ready' | 'empty' | 'error'>('loading');
 
   useEffect(() => {
     let disposed = false;
+    // rrweb-player extends Svelte's component base, but `svelte` isn't a
+    // dependency here, so the inherited `$destroy` is absent from its types.
+    let player: { $destroy: () => void } | null = null;
 
     void (async () => {
       try {
-        const [{ default: Player }, payload] = await Promise.all([
+        const [{ default: Player }, , payload] = await Promise.all([
           import('rrweb-player'),
+          // The player's own stylesheet ships separately; without it the
+          // controller renders as a stack of unstyled labels. Imported here
+          // rather than at the top so it stays in the lazy chunk.
+          import('rrweb-player/dist/style.css'),
           api.get<{ events: unknown[] }>(`/api/sessions/${sessionId}/rrweb`),
         ]);
         if (disposed || !container.current) return;
@@ -217,17 +252,26 @@ function RrwebPlayer({ sessionId }: { sessionId: string }) {
           return;
         }
 
+        // The player sizes itself once, from numbers we pass in — it cannot read
+        // a CSS-driven box. So the container must be laid out (not display:none)
+        // at this point or the replay iframe is built 0×0 and nothing shows.
+        const width = container.current.clientWidth;
+        // Match the recorded viewport's aspect ratio, so the replay fills the
+        // box instead of being letterboxed inside a guessed one.
+        const aspect =
+          viewportWidth && viewportHeight ? viewportHeight / viewportWidth : 0.62;
+
         container.current.innerHTML = '';
-        new Player({
+        player = new Player({
           target: container.current,
           props: {
             events: payload.events as never,
-            width: container.current.clientWidth,
-            height: Math.round(container.current.clientWidth * 0.62),
+            width,
+            height: Math.round(width * aspect),
             autoPlay: false,
             showController: true,
           },
-        });
+        }) as unknown as { $destroy: () => void };
         setStatus('ready');
       } catch {
         if (!disposed) setStatus('error');
@@ -236,8 +280,11 @@ function RrwebPlayer({ sessionId }: { sessionId: string }) {
 
     return () => {
       disposed = true;
+      // Without this the replay keeps ticking in a detached iframe after you
+      // switch back to the timeline.
+      player?.$destroy();
     };
-  }, [sessionId]);
+  }, [sessionId, viewportWidth, viewportHeight]);
 
   return (
     <div className="card p-4">
@@ -250,7 +297,7 @@ function RrwebPlayer({ sessionId }: { sessionId: string }) {
       {status === 'error' && (
         <p className="p-4 text-sm text-fail">Could not load the playback stream.</p>
       )}
-      <div ref={container} className={status === 'ready' ? '' : 'hidden'} />
+      <div ref={container} />
     </div>
   );
 }

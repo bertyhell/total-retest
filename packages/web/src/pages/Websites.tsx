@@ -2,11 +2,14 @@ import { useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, type WebsiteView } from '../api';
+import { useUrlState } from '../lib/urlState';
 import { EmptyState, ErrorBanner, PageHeader, Spinner } from '../components/ui';
 
 export function WebsitesPage() {
   const queryClient = useQueryClient();
-  const [showForm, setShowForm] = useState(false);
+  // Addressable so "add your site here" can be a link straight to the form.
+  const [addParam, setAddParam] = useUrlState('add');
+  const showForm = addParam === 'open';
   const [name, setName] = useState('');
   const [baseUrl, setBaseUrl] = useState('');
 
@@ -19,7 +22,7 @@ export function WebsitesPage() {
     mutationFn: () => api.post<WebsiteView>('/api/websites', { name, baseUrl }),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['websites'] });
-      setShowForm(false);
+      setAddParam(null);
       setName('');
       setBaseUrl('');
     },
@@ -39,7 +42,11 @@ export function WebsitesPage() {
         title="Websites"
         subtitle="Each website has its own flows, baselines and recording whitelist."
         actions={
-          <button type="button" className="btn-primary" onClick={() => setShowForm((v) => !v)}>
+          <button
+            type="button"
+            className="btn-primary"
+            onClick={() => setAddParam(showForm ? null : 'open')}
+          >
             {showForm ? 'Cancel' : 'Add website'}
           </button>
         }

@@ -42,7 +42,7 @@ export function App() {
     <div className="min-h-screen">
       <header className="border-b border-slate-200 bg-white">
         <div className="mx-auto flex max-w-7xl items-center justify-between px-6 py-3">
-          <Link to="/" className="flex items-center gap-2 font-semibold text-slate-900">
+          <Link to="/websites" className="flex items-center gap-2 font-semibold text-slate-900">
             <span className="grid h-7 w-7 place-items-center rounded bg-slate-900 text-xs text-white">
               TR
             </span>
@@ -58,14 +58,23 @@ export function App() {
       </header>
 
       <main className="mx-auto max-w-7xl px-6 py-8" key={location.pathname}>
+        {/*
+          Every screen and every tab within one is addressable, so any of them
+          can be linked, bookmarked or reopened. Detail screens accept their
+          bare path too and redirect to the default tab, which keeps the
+          address bar canonical — whatever is on screen is what a copied URL
+          reopens.
+        */}
         <Routes>
-          <Route path="/" element={<WebsitesPage />} />
+          <Route path="/" element={<Navigate to="/websites" replace />} />
+          <Route path="/websites" element={<WebsitesPage />} />
           <Route path="/websites/:websiteId" element={<WebsiteDetailPage />} />
           <Route path="/websites/:websiteId/:tab" element={<WebsiteDetailPage />} />
           <Route path="/sessions/:sessionId" element={<SessionDetailPage />} />
+          <Route path="/sessions/:sessionId/:tab" element={<SessionDetailPage />} />
           <Route path="/runs/:runId" element={<RunDetailPage />} />
           <Route path="/results/:resultId" element={<ResultDetailPage />} />
-          <Route path="*" element={<Navigate to="/" replace />} />
+          <Route path="*" element={<Navigate to="/websites" replace />} />
         </Routes>
       </main>
     </div>
